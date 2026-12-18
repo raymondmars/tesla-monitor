@@ -16,7 +16,7 @@ export default function AdminPage() {
       </form>
       <PageHeader
         title="后台"
-        desc="采集健康度、手工录入、录入记录审核。Tesla 官网的数据（城市、里程、价格）需人工浏览后在这里录入，务必填写来源链接。"
+        desc="采集健康度、手工录入、录入记录审核。这里的录入只改当前数据库，适合临时修正；要长期保留的官网数据请写成迁移文件（见 README「人工录入的数据」），务必附来源链接。"
       />
       <Suspense fallback={<Loading />}>
         <Content />

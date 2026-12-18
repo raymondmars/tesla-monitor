@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Docker 镜像只打包运行所需的文件（.next/standalone），见 web/Dockerfile
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

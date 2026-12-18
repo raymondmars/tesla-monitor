@@ -88,7 +88,7 @@ npm run dev -- --port 3100                  # 开发模式
 
 ```
 docker-compose.yml     web + collector（+ 可选的 postgres）
-web/Dockerfile         next build → next start，端口 3100
+web/Dockerfile         next build（精简输出 standalone）→ node server.js，端口 3100，镜像约 100 MB
 collector/Dockerfile   Python 3.12 + uv，入口 tmon
 scripts/release.sh     本地构建两个镜像并推送到镜像仓库
 .dockerignore          .env、data/、node_modules 等不进镜像
