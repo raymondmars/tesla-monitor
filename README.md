@@ -55,7 +55,7 @@ uv run pytest -q             # 解析器测试
 | `reg_no` | 挪威新车登记（OFV），上月车型明细 + 本月至今 | 每天 |
 | `fx_rates` | 欧洲央行汇率，用于把各国价格折成美元 | 12 小时 |
 
-Tesla 官网拒绝自动访问（返回 403），所以 Robotaxi 城市、里程计数器、各国 FSD 价格目前在后台手工录入。初始数据来自 2026-12 的媒体报道（`migrations/003_seed_reported.sql`），每条都附了原文链接。
+Tesla 官网拒绝自动访问（返回 403），所以 Robotaxi 城市、里程计数器、各国 FSD 价格由人工打开网页读取后写成迁移文件，见下文「人工录入的数据」。最早的一批来自 2026-12 的媒体报道（`migrations/003_seed_reported.sql`），每条都附了原文链接。
 
 定时运行：把 `scripts/run-due.sh` 加进 crontab，每 15 分钟一次。
 
@@ -68,7 +68,7 @@ npm run build && npm start -- --port 3100   # 生产模式
 npm run dev -- --port 3100                  # 开发模式
 ```
 
-后台在 `/admin`，用 `ADMIN_TOKEN` 登录。可以录入指标数值、价格（自动截止旧价并生成调价事件）、城市运营状态、事件，也可以作废有问题的记录。
+后台在 `/admin`，用 `ADMIN_TOKEN` 登录。可以录入指标数值、价格（自动截止旧价）、城市运营状态、事件，也可以作废有问题的记录。后台录入只改当前这台机器的数据库，适合临时修正；要长期保留、在各处部署都生效的数据，请按「人工录入的数据」写成迁移文件。
 
 ## 部署到服务器
 
@@ -84,16 +84,19 @@ npm run dev -- --port 3100                  # 开发模式
 
 上面那套 cron + systemd 的替代方案：`web` 和 `collector` 各一个容器，定时由 collector 容器自己循环完成，宿主机不需要 cron、Python 或 Node。
 
+镜像**在本地构建、推送到镜像仓库，服务器只拉取**，不在服务器上构建。服务器上只需要 `docker-compose.yml` 和 `.env` 两个文件，不需要拷贝整个仓库。两个镜像同一个版本号，每次一起发布：网站的查询依赖采集器迁移出来的表结构，不要只更新其中一个。
+
 ```
 docker-compose.yml     web + collector（+ 可选的 postgres）
 web/Dockerfile         next build → next start，端口 3100
 collector/Dockerfile   Python 3.12 + uv，入口 tmon
+scripts/release.sh     本地构建两个镜像并推送到镜像仓库
 .dockerignore          .env、data/、node_modules 等不进镜像
 ```
 
 ### 环境变量
 
-都写在仓库根目录 `.env`。compose 会自动读取它，但只把下面这些变量传进容器，`.env` 文件本身不进镜像。
+本地和服务器各有一份 `.env`（都不进 git）。compose 会自动读取它，但只把下面这些变量传进容器，`.env` 文件本身不进镜像。
 
 | 变量 | 用在 | 说明 |
 |---|---|---|
@@ -105,17 +108,31 @@ collector/Dockerfile   Python 3.12 + uv，入口 tmon
 | `WEB_BIND` / `WEB_PORT` | web | 可选。默认 `127.0.0.1:3100`，只给本机的 Nginx 转发；直接对外开放就设 `WEB_BIND=0.0.0.0` |
 | `COLLECT_INTERVAL` | collector | 可选。两次 `tmon due` 之间的秒数，默认 `900`（15 分钟） |
 | `POSTGRES_PASSWORD` | postgres | 只在使用可选的 `postgres` 服务时需要 |
+| `IMAGE_PREFIX` | 本地、服务器 | 镜像仓库地址加名称前缀，例如 `registry.example.com/me/tesla-monitor`，实际镜像为 `…-web`、`…-collector`。两边要一致 |
+| `IMAGE_TAG` | 服务器 | 可选。要运行的版本，默认 `latest`；固定成某个版本号便于回滚 |
+| `PLATFORMS` | 本地 | 可选。服务器的 CPU 架构，默认 `linux/amd64`；ARM 服务器写 `linux/arm64`。Apple 芯片的 Mac 构建 amd64 镜像要靠模拟，会慢一些 |
 
 宿主机上的 Postgres 要能被容器访问：`listen_addresses` 包含 Docker 网桥地址（或 `*`），`pg_hba.conf` 允许 Docker 网段（通常是 `172.16.0.0/12`）。如果服务器上的 Postgres 本身也是容器，也可以把它接到本项目的网络里，再用容器名连接。
 
-### 首次部署
+### 发布新版本（本地）
 
-1. 在服务器的 Postgres 里建库：`create database tesla_monitor;`
-2. 拷贝仓库到服务器，在根目录写 `.env`（见上表）
-3. 构建并启动：
+1. 在 `.env` 里设置 `IMAGE_PREFIX`（以及服务器不是 x86 时的 `PLATFORMS`），并登录镜像仓库：`docker login <仓库地址>`
+2. 提交改动后构建并推送：
 
    ```bash
-   docker compose up -d --build
+   scripts/release.sh
+   ```
+
+   版本号默认是当前提交的短哈希，同时更新 `latest`。工作区有未提交的改动时脚本会先提醒。
+
+### 首次部署（服务器）
+
+1. 在服务器的 Postgres 里建库：`create database tesla_monitor;`
+2. 新建一个目录，放入本仓库的 `docker-compose.yml`，再写一份 `.env`（见上表，至少要有 `DATABASE_URL` 和 `IMAGE_PREFIX`）
+3. 登录镜像仓库，拉取并启动：
+
+   ```bash
+   docker compose pull && docker compose up -d
    ```
 
 4. 看日志确认采集在跑：
@@ -141,24 +158,53 @@ docker compose exec collector tmon run --force nhtsa_recalls
 没有现成的 Postgres 时，可以用 compose 里自带的：在 `.env` 设 `POSTGRES_PASSWORD`，把 `DATABASE_URL` 写成 `postgresql://tmon:<POSTGRES_PASSWORD>@postgres:5432/tesla_monitor`，然后：
 
 ```bash
-docker compose --profile localdb up -d --build
+docker compose --profile localdb pull && docker compose --profile localdb up -d
 ```
 
-### 更新
+### 更新（服务器）
+
+本地执行 `scripts/release.sh` 之后，在服务器上：
 
 ```bash
-git pull
+docker compose pull && docker compose up -d
 ```
 
-```bash
-docker compose up -d --build
-```
+collector 重启时会自动执行新的迁移。`docker-compose.yml` 本身有改动时，记得把新文件也拷到服务器。快照卷和数据库都不受更新影响；不要用 `docker compose down -v`，它会删掉快照卷（以及可选 postgres 的数据卷）。
 
-collector 重启时会自动执行新的迁移。快照卷和数据库都不受重建影响；不要用 `docker compose down -v`，它会删掉快照卷（以及可选 postgres 的数据卷）。
+回滚：把服务器 `.env` 里的 `IMAGE_TAG` 改成之前的版本号，再执行上面的命令。注意数据库迁移不会回退，回滚只适合迁移没有改表结构的版本。
 
 ### 日志
 
 两个容器都直接输出到 stdout，用 `docker compose logs` 查看；单个容器的日志文件最多保留 5 × 10 MB。不再使用 `scripts/run-due.sh` 和 `data/logs/`。
+
+## 人工录入的数据
+
+采集器拿不到的数据（主要是特斯拉官网：Robotaxi 城市和里程、FSD 价格和开放国家等）由人打开网页读取，**写成迁移文件提交到仓库**，不直接改某一个数据库。这样每个数值的来源、时间都在 git 历史里，本地、服务器和任何人部署的副本都会得到同样的数据。
+
+### 流程
+
+1. 打开网页读取数值，记下网址和读取日期。
+2. 在 `collector/migrations/` 新建下一个编号的文件，例如 `013_tesla_web_20270115.sql`，写入数据（写法见下）。
+3. 本地执行并检查网站：
+   ```bash
+   cd collector && uv run tmon migrate
+   ```
+4. 提交并推送：
+   ```bash
+   git add collector/migrations && git commit -m "录入 2027-01-15 官网数据" && git push
+   ```
+5. 发布并更新服务器（迁移文件打包在采集器镜像里，所以要发新镜像）：本地执行 `scripts/release.sh`，服务器上执行 `docker compose pull && docker compose up -d`。
+   采集器启动时自动执行新迁移，网站随即显示新数据。不急的数据可以攒几次再发布。
+
+### 写法约定
+
+- **指标数值**写进 `observations`：`extracted_by` 填 `'manual'`，`source_id` 填数据来源（官网是 `tesla_web`），`source_url` 填具体网页，`as_of` 填读取日期；可以在 `note` 里说明口径。
+- **城市运营状态**写进 `service_areas`，**价格**写进 `price_points`。先把同一城市/服务或同一国家/产品当前有效那一行的 `valid_to` 设为新记录生效日的前一天，再插入新行。
+- **不要手写「新城市」「调价」事件**：城市状态变成 `live`、价格变化时，数据库会自动生成事件（迁移 012），手写会重复。其他事件（里程碑、监管等）照常写进 `events`。
+- 插入语句尽量写成可重复执行（`on conflict do nothing` 或 `where not exists`），已执行过的迁移文件不要再改，修正请写新的迁移。
+- 只录入公开网页上的信息，不要放账号、口令、内部地址等不能公开的内容（本仓库是开源的）。
+
+参考：`005_tesla_web_20261218.sql`（官网里程、价格、城市状态）、`008_fsd_prices_configurator.sql`（配置器价格及修正旧记录）。
 
 ## 许可证
 

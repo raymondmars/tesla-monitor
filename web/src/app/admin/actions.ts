@@ -112,14 +112,7 @@ export async function addPrice(_: ActionState, fd: FormData): Promise<ActionStat
          values ($1,$2,$3,$4,$5,$6,$7,'manual',$8,$9)`,
         [country, product, billing, price, currency, validFrom, confidence, sourceUrl, note],
       );
-      if (prev) {
-        const name = (await q(`select name_zh from entities where id=$1`, [country])).rows[0]?.name_zh ?? country;
-        await q(
-          `insert into events (type, entity_id, occurred_at, title, summary, source_id, source_url)
-           values ('price_change',$1,$2,$3,$4,'manual',$5) on conflict do nothing`,
-          [country, validFrom, `${name} ${product} 调价：${prev.price} → ${price} ${currency}`, note, sourceUrl],
-        );
-      }
+      // 调价事件由数据库触发器生成（迁移 012）
       return prev ? `已更新价格（旧价 ${prev.price} ${prev.currency} 截止到前一天）` : "已新增价格";
     });
   });
@@ -147,14 +140,7 @@ export async function setCityStatus(_: ActionState, fd: FormData): Promise<Actio
          values ($1,$2,$3,$4,'manual',$5,$6)`,
         [city, service, status, validFrom, sourceUrl, note],
       );
-      if (status === "live") {
-        const name = (await q(`select name_zh from entities where id=$1`, [city])).rows[0]?.name_zh ?? city;
-        await q(
-          `insert into events (type, entity_id, occurred_at, title, summary, source_id, source_url)
-           values ('city_launch',$1,$2,$3,$4,'manual',$5) on conflict do nothing`,
-          [city, validFrom, `${service === "robotaxi" ? "Robotaxi" : "Cybercab"} 在${name}上线`, note, sourceUrl],
-        );
-      }
+      // 上线事件由数据库触发器生成（迁移 012）
       return "已更新城市状态";
     });
   });

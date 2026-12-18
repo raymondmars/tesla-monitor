@@ -1,8 +1,16 @@
 # Tesla Monitor 的 Docker 部署。说明见 README.md「Docker 部署」。
 #
 # 配置写在仓库根目录 .env（compose 会自动读取它做变量替换），只把需要的变量传进容器。
+#
+# 镜像在本地构建并推送到镜像仓库（scripts/release.sh），服务器只拉取：
+#   docker compose pull && docker compose up -d
+# 镜像名 = ${IMAGE_PREFIX}-web / ${IMAGE_PREFIX}-collector，版本 = ${IMAGE_TAG}，都在 .env 里设置。
+# 下面的 build 段只在本地构建时使用，服务器上用不到。
 # 数据库默认用外部 Postgres（DATABASE_URL）；没有现成数据库时可以加 --profile localdb
 # 启动下面的 postgres 服务。
+
+# 固定项目名：服务器上放在任何目录，卷名都是 tesla-monitor_snapshots / tesla-monitor_pgdata
+name: tesla-monitor
 
 x-logging: &logging
   driver: json-file
@@ -15,7 +23,7 @@ services:
     build:
       context: .
       dockerfile: web/Dockerfile
-    image: tesla-monitor-web
+    image: ${IMAGE_PREFIX:-tesla-monitor}-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?在 .env 里设置 DATABASE_URL}
@@ -33,7 +41,7 @@ services:
     build:
       context: .
       dockerfile: collector/Dockerfile
-    image: tesla-monitor-collector
+    image: ${IMAGE_PREFIX:-tesla-monitor}-collector:${IMAGE_TAG:-latest}
     restart: unless-stopped
     init: true # docker stop 时能及时结束 sleep
     environment:

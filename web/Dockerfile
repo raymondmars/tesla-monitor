@@ -20,7 +20,8 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY web/ ./
-RUN npm run build && rm -rf .next/cache
+# public/ 目前没有文件，git 不跟踪空目录，这里补建以便下面复制
+RUN mkdir -p public && npm run build && rm -rf .next/cache
 
 # ---- 生产依赖 ----
 FROM ${NODE_IMAGE} AS prod-deps
