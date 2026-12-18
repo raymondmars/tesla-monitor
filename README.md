@@ -2,12 +2,14 @@
 
 监控特斯拉各条产品线的表现：交付、Robotaxi / Cybercab、FSD、事故报告。架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
+> **免责声明**：本项目所有数据均来自公开网络（SEC 文件、NHTSA、各国登记机构、特斯拉官网、第三方行情和媒体报道等），由程序自动采集或人工整理，可能存在延迟、遗漏或错误。本项目仅供个人学习研究使用，不构成任何投资建议，请谨慎将其作为投资决策的依据。本项目与 Tesla, Inc. 没有任何关联。
+
 ```
 collector/   Python 采集端（uv 项目，命令行 tmon）
   migrations/  数据库迁移（按文件名顺序执行）
   src/tmon/    采集框架 + 各采集器
 web/         Next.js 网站（总览 / Robotaxi / FSD / 数据说明 / 后台）
-scripts/     cron 调用脚本
+scripts/     发布镜像（release.sh）、cron 调用脚本
 data/        原始快照与日志（不进 git）
 .env         两端共用的配置（不进 git）
 ```
@@ -70,7 +72,9 @@ npm run dev -- --port 3100                  # 开发模式
 
 后台在 `/admin`，用 `ADMIN_TOKEN` 登录。可以录入指标数值、价格（自动截止旧价）、城市运营状态、事件，也可以作废有问题的记录。后台录入只改当前这台机器的数据库，适合临时修正；要长期保留、在各处部署都生效的数据，请按「人工录入的数据」写成迁移文件。
 
-## 部署到服务器
+## 部署到服务器（不用 Docker）
+
+推荐用下面的 Docker 部署。不用 Docker 时：
 
 1. 在服务器的 Postgres 里建库：`create database tesla_monitor;`（不需要 PostGIS）
 2. 拷贝仓库，在根目录写 `.env`，把 `DATABASE_URL` 指向服务器的库
@@ -173,6 +177,122 @@ collector 重启时会自动执行新的迁移。`docker-compose.yml` 本身有�
 
 回滚：把服务器 `.env` 里的 `IMAGE_TAG` 改成之前的版本号，再执行上面的命令。注意数据库迁移不会回退，回滚只适合迁移没有改表结构的版本。
 
+### 接入已有的 Docker 环境
+
+服务器上已经有 Postgres 容器、Nginx 容器和一个 compose 文件时，不必单独起一套，可以把 web 和 collector 加进现有的 compose。下面是一种可行的做法，尖括号里的名字换成你自己的。
+
+**1. 在已有的 Postgres 里建独立的库和角色**，和其他应用的数据互不影响：
+
+```bash
+docker exec -it <postgres 容器> psql -U <管理员账号> -d postgres
+```
+
+```sql
+create role tesla_monitor login password '<随机密码>';
+create database tesla_monitor owner tesla_monitor;
+revoke all on database tesla_monitor from public;
+```
+
+不需要任何扩展，Postgres 16 及以上都可以。
+
+**2. 写一个只有 root 能读的配置文件**（例如 `tesla-monitor.env`，`chmod 600`）。容器之间用容器名访问，所以主机名写 Postgres 的容器名：
+
+```
+DATABASE_URL=postgresql://tesla_monitor:<随机密码>@<postgres 容器>:5432/tesla_monitor
+ADMIN_TOKEN=<随机口令>
+SEC_USER_AGENT=<名字> <邮箱>
+```
+
+**3. 在现有 compose 里加两个服务**。web 同时接入 Nginx 所在网络和 Postgres 所在网络，collector 只需要接入 Postgres 所在网络；两个网络都在 compose 顶层声明为 `external: true`：
+
+```yaml
+  tesla-monitor-web:
+    image: <IMAGE_PREFIX>-web:latest
+    container_name: tesla-monitor-web
+    restart: always
+    env_file:
+      - ./tesla-monitor.env
+    ports:
+      - "127.0.0.1:3100:3100"
+    networks:
+      - <nginx 所在网络>
+      - <postgres 所在网络>
+
+  tesla-monitor-collector:
+    image: <IMAGE_PREFIX>-collector:latest
+    container_name: tesla-monitor-collector
+    restart: always
+    init: true
+    env_file:
+      - ./tesla-monitor.env
+    environment:
+      SNAPSHOT_DIR: /data/snapshots
+      COLLECT_INTERVAL: "900"
+    volumes:
+      - /srv/tesla-monitor/snapshots:/data/snapshots   # 先 mkdir，并 chown 10001:10001（容器内用户）
+    networks:
+      - <postgres 所在网络>
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        tmon migrate
+        while true; do
+          echo "=== $$(date -u '+%F %T') UTC  tmon due"
+          tmon due || echo "tmon due 失败（退出码 $$?），$${COLLECT_INTERVAL} 秒后再试"
+          sleep "$${COLLECT_INTERVAL}"
+        done
+```
+
+只启动或更新这两个服务，不影响同一个 compose 里的其他服务：
+
+```bash
+docker compose pull tesla-monitor-web tesla-monitor-collector && docker compose up -d --no-deps tesla-monitor-web tesla-monitor-collector
+```
+
+**4. Nginx 反向代理**。Nginx 也在容器里时，用容器名转发，并且要让 Nginx 每次请求时重新解析容器名：
+
+```nginx
+server {
+    listen 80;
+    server_name tesla.example.com;
+
+    # Docker 内置 DNS；结果缓存 10 秒。web 容器重建后 IP 会变，这样不用重载 Nginx 也能自动跟上
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver_timeout 5s;
+    set $tesla_upstream http://tesla-monitor-web:3100;   # 不要带结尾的 /，否则路径会被替换
+
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript text/css text/plain image/svg+xml;
+
+    location / {
+        proxy_pass $tesla_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # 带哈希的静态文件，可以长期缓存
+    location /_next/static/ {
+        proxy_pass $tesla_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        expires 365d;
+        add_header Cache-Control "public, immutable";
+    }
+}
+```
+
+如果 `proxy_pass` 直接写 `http://tesla-monitor-web:3100`，Nginx 只在启动时解析一次；之后每次发布重建 web 容器、IP 一变，就会一直 504，直到重载 Nginx。`127.0.0.11` 只在 Nginx 容器接入了自定义网络时才有。
+
+**5. https**。后台登录的 cookie 只在 https 下生效。前面有 Cloudflare 时，在 Cloudflare 打开 https，并用「Always Use HTTPS」或一条重定向规则把 http 跳到 https；这时 Nginx 只监听 80 即可，`X-Forwarded-Proto` 可以改用 `$http_x_forwarded_proto`。
+
+**内存**：web 平时约 60–130 MB，并发较高时可到 400 MB 左右；collector 空闲时只有几 MB，运行采集器时一般几十 MB，首次回填（尤其是德国登记）时会更高。小内存服务器建议留出 500 MB 以上的余量。
+
 ### 日志
 
 两个容器都直接输出到 stdout，用 `docker compose logs` 查看；单个容器的日志文件最多保留 5 × 10 MB。不再使用 `scripts/run-due.sh` 和 `data/logs/`。
@@ -205,6 +325,10 @@ collector 重启时会自动执行新的迁移。`docker-compose.yml` 本身有�
 - 只录入公开网页上的信息，不要放账号、口令、内部地址等不能公开的内容（本仓库是开源的）。
 
 参考：`005_tesla_web_20261218.sql`（官网里程、价格、城市状态）、`008_fsd_prices_configurator.sql`（配置器价格及修正旧记录）。
+
+## 免责声明
+
+本项目所有数据均来自公开网络，由程序自动采集或人工整理，可能存在延迟、遗漏或错误。本项目仅供个人学习研究使用，不构成任何投资建议，请谨慎将其作为投资决策的依据；据此作出的任何决定，风险由使用者自行承担。本项目与 Tesla, Inc. 没有任何关联，「Tesla」及相关名称是其所有者的商标。
 
 ## 许可证
 

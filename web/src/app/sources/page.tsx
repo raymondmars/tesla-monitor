@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Badge, Card, Loading, PageHeader, SourceLink, tableWrap, tbody, td, th } from "@/components/ui";
 import { CONFIDENCE, day } from "@/lib/format";
 import { sourcesAndMetrics } from "@/lib/queries";
+import { DISCLAIMER, REPO_URL } from "@/lib/site";
 
 export default function SourcesPage() {
   return (
@@ -20,6 +21,18 @@ async function Content() {
   const [sources, metrics] = await sourcesAndMetrics();
   return (
     <div className="space-y-6">
+      <Card title="免责声明">
+        <div className="space-y-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+          <p>{DISCLAIMER}</p>
+          <p>
+            网站与 Tesla, Inc. 没有任何关联。采集程序和网站代码已开源：
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
+              {REPO_URL.replace("https://", "")}
+            </a>
+            ，欢迎核对数据口径或提出修正。
+          </p>
+        </div>
+      </Card>
       <Card title="可信度等级">
         <ul className="grid gap-2 sm:grid-cols-2">
           {Object.entries(CONFIDENCE).map(([k, v]) => (

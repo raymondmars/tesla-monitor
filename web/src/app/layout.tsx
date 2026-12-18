@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import GitHubLink from "@/components/GitHubLink";
 import Logo from "@/components/Logo";
 import NavLinks from "@/components/NavLinks";
+import { DISCLAIMER, REPO_URL } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -35,11 +37,24 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </span>
             </Link>
             <NavLinks items={NAV} />
+            <GitHubLink />
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
-        <footer className="border-t border-zinc-200 py-4 text-center text-xs text-zinc-500 dark:border-zinc-800">
-          非官方项目，与 Tesla, Inc. 无关联。每个数字都标注来源与可信度。
+        <footer className="border-t border-zinc-200 py-5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <div className="mx-auto max-w-6xl space-y-1.5 px-4 text-center">
+            <p>
+              <span className="font-medium text-zinc-600 dark:text-zinc-300">免责声明：</span>
+              {DISCLAIMER}
+            </p>
+            <p>
+              非官方项目，与 Tesla, Inc. 无关联。开源地址：
+              <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline dark:text-blue-400">
+                github.com/raymondmars/tesla-monitor
+              </a>
+              （MIT 许可证）
+            </p>
+          </div>
         </footer>
       </body>
     </html>
