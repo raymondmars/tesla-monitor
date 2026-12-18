@@ -1,0 +1,23 @@
+# 构建上下文是仓库根目录（见 docker-compose.yml），这里排除不该进镜像的东西。
+# 密钥：.env 只在运行时由 compose 以环境变量传入
+.env
+.env.*
+**/.env
+**/.env.*
+
+# 本地数据与日志（快照放在持久卷里）
+data/
+
+# 依赖与构建产物：镜像里重新安装、重新构建
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+web/tsconfig.tsbuildinfo
+
+# 其他
+.git
+.claude
+**/.DS_Store

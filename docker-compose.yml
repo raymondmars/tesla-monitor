@@ -1,0 +1,84 @@
+# Tesla Monitor 的 Docker 部署。说明见 README.md「Docker 部署」。
+#
+# 配置写在仓库根目录 .env（compose 会自动读取它做变量替换），只把需要的变量传进容器。
+# 数据库默认用外部 Postgres（DATABASE_URL）；没有现成数据库时可以加 --profile localdb
+# 启动下面的 postgres 服务。
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: tesla-monitor-web
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?在 .env 里设置 DATABASE_URL}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      INSECURE_COOKIE: ${INSECURE_COOKIE:-}
+    ports:
+      # 默认只监听本机，由 Nginx 等反向代理转发；要直接对外开放就把 WEB_BIND 设为 0.0.0.0
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3100}:3100"
+    extra_hosts:
+      # 让容器能用 host.docker.internal 访问宿主机上的 Postgres（Linux 也适用）
+      - "host.docker.internal:host-gateway"
+    logging: *logging
+
+  collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    image: tesla-monitor-collector
+    restart: unless-stopped
+    init: true # docker stop 时能及时结束 sleep
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?在 .env 里设置 DATABASE_URL}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+      # 容器内固定路径，挂在下面的持久卷上；.env 里的 SNAPSHOT_DIR 只给非 Docker 运行用
+      SNAPSHOT_DIR: /data/snapshots
+      COLLECT_INTERVAL: ${COLLECT_INTERVAL:-900}
+    volumes:
+      - snapshots:/data/snapshots
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # 启动时先迁移，然后每 COLLECT_INTERVAL 秒（默认 15 分钟）跑一次到期的采集器。
+    # 不依赖宿主机 cron；日志直接输出到 stdout（docker compose logs collector）。
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        tmon migrate
+        while true; do
+          echo "=== $$(date -u '+%F %T') UTC  tmon due"
+          tmon due || echo "tmon due 失败（退出码 $$?），$${COLLECT_INTERVAL} 秒后再试"
+          sleep "$${COLLECT_INTERVAL}"
+        done
+    logging: *logging
+
+  # 可选：没有现成 Postgres 时使用。启动：docker compose --profile localdb up -d
+  # 这时 DATABASE_URL 写成 postgresql://tmon:<POSTGRES_PASSWORD>@postgres:5432/tesla_monitor
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["localdb"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tesla_monitor
+      POSTGRES_USER: ${POSTGRES_USER:-tmon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d tesla_monitor"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+volumes:
+  snapshots:
+  pgdata:

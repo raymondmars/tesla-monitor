@@ -1,0 +1,30 @@
+[project]
+name = "tmon"
+version = "0.1.0"
+description = "特斯拉产品表现监控：数据采集"
+authors = [
+    { name = "Raymond Jiang" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
+    "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "selectolax>=1.0.2",
+    "typer>=0.29.4",
+    "tzdata>=2026.6",
+]
+
+[project.scripts]
+tmon = "tmon.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

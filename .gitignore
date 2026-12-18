@@ -1,0 +1,18 @@
+# 配置和密钥：只放在部署机器上
+.env
+.env.*
+!.env.example
+
+# 采集的原始快照
+data/
+
+# 本地工具配置
+.claude/
+.DS_Store
+
+# 依赖和构建产物
+node_modules/
+.next/
+.venv/
+__pycache__/
+*.pyc
