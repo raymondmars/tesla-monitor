@@ -159,3 +159,7 @@ collector 重启时会自动执行新的迁移。快照卷和数据库都不受�
 ### 日志
 
 两个容器都直接输出到 stdout，用 `docker compose logs` 查看；单个容器的日志文件最多保留 5 × 10 MB。不再使用 `scripts/run-due.sh` 和 `data/logs/`。
+
+## 许可证
+
+[MIT](LICENSE)。本项目为非官方项目，与 Tesla, Inc. 无关联；采集的数据版权归各数据来源所有，使用时请遵守各来源的条款。

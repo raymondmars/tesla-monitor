@@ -2,6 +2,7 @@
 name = "tmon"
 version = "0.1.0"
 description = "特斯拉产品表现监控：数据采集"
+license = "MIT"
 authors = [
     { name = "Raymond Jiang" }
 ]
