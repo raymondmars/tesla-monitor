@@ -1,4 +1,5 @@
 import Script from "next/script";
+import GaPageView from "@/components/GaPageView";
 import { connection } from "next/server";
 
 /**
@@ -18,6 +19,7 @@ export default async function GoogleAnalytics() {
       <Script id="ga-init" strategy="afterInteractive">
         {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${id}');`}
       </Script>
+      <GaPageView />
     </>
   );
 }
