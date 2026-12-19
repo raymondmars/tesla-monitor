@@ -120,6 +120,7 @@ scripts/release.sh     本地构建两个镜像并推送到镜像仓库
 | `SNAPSHOT_DIR` | collector | Docker 里不用设：compose 固定为容器内 `/data/snapshots`，挂在命名卷 `snapshots` 上（实际卷名 `tesla-monitor_snapshots`）。`.env` 里的值只对非 Docker 运行生效 |
 | `SEC_USER_AGENT` | collector | SEC 要求的联系方式；留空则跳过交付数据采集 |
 | `ADMIN_TOKEN` | web | 后台登录口令；不设则无法登录后台 |
+| `GA_MEASUREMENT_ID` | web | 可选。Google Analytics 4 的衡量 ID（`G-` 开头）。网站在运行时读取，不进代码也不进镜像，改了只需重启 web 容器；不设就不加载任何统计脚本 |
 | `INSECURE_COOKIE` | web | 只走 http（没有 https）时设为 `1`，否则浏览器会丢弃登录 cookie |
 | `WEB_BIND` / `WEB_PORT` | web | 可选。默认 `127.0.0.1:3100`，只给本机的 Nginx 转发；直接对外开放就设 `WEB_BIND=0.0.0.0` |
 | `COLLECT_INTERVAL` | collector | 可选。两次 `tmon due` 之间的秒数，默认 `900`（15 分钟） |
@@ -213,6 +214,8 @@ revoke all on database tesla_monitor from public;
 DATABASE_URL=postgresql://tesla_monitor:<随机密码>@<postgres 容器>:5432/tesla_monitor
 ADMIN_TOKEN=<随机口令>
 SEC_USER_AGENT=<名字> <邮箱>
+# 可选：Google Analytics 4 衡量 ID
+GA_MEASUREMENT_ID=G-XXXXXXXXXX
 ```
 
 **3. 在现有 compose 里加两个服务**。web 同时接入 Nginx 所在网络和 Postgres 所在网络，collector 只需要接入 Postgres 所在网络；两个网络都在 compose 顶层声明为 `external: true`：

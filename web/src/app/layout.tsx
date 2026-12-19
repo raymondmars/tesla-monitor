@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import GitHubLink from "@/components/GitHubLink";
+import GoogleAnalytics from "@/components/GoogleAnalytics";
 import Logo from "@/components/Logo";
 import NavLinks from "@/components/NavLinks";
 import { DISCLAIMER, REPO_URL } from "@/lib/site";
@@ -56,6 +58,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </p>
           </div>
         </footer>
+        <Suspense fallback={null}>
+          <GoogleAnalytics />
+        </Suspense>
       </body>
     </html>
   );

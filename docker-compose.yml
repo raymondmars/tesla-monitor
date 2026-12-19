@@ -29,6 +29,8 @@ services:
       DATABASE_URL: ${DATABASE_URL:?在 .env 里设置 DATABASE_URL}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       INSECURE_COOKIE: ${INSECURE_COOKIE:-}
+      # 可选：Google Analytics 4 衡量 ID（G-XXXXXXXXXX），运行时读取；不设则不加载统计脚本
+      GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
     ports:
       # 默认只监听本机，由 Nginx 等反向代理转发；要直接对外开放就把 WEB_BIND 设为 0.0.0.0
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3100}:3100"
